@@ -60,6 +60,8 @@ npm publish --access public
 | `OP_SERVICE_ACCOUNT_TOKEN` | Primary auth. Required unless macOS Keychain fallback is used. |
 | `OP_KEYCHAIN_SERVICE` | macOS only: Keychain service name for the token. |
 | `OP_KEYCHAIN_ACCOUNT` | macOS only: optional account for Keychain lookup. |
+| `OP_MCP_BACKEND` | Optional: `service-account` (default) or `connect` (read-only). Never falls back from one to the other. |
+| `OP_CONNECT_HOST` / `OP_CONNECT_TOKEN` | Both required with `OP_MCP_BACKEND=connect`; ignored otherwise. Env only, no CLI flags. |
 | `OP_MCP_ALLOWED_VAULTS` | Optional comma-separated vault names/IDs (case-insensitive). Enforced server-wide by every tool and resource that touches a vault; tools that take a `vaultId` need an ID. |
 | `OP_INTEGRATION_NAME` | Optional; default `1password-mcp`. |
 | `OP_INTEGRATION_VERSION` | Optional; default `SERVER_VERSION`. |
@@ -85,6 +87,8 @@ When tools, prompts, or resources change, update **README.md** (npm’s face), *
 - The vault allow-list is server-wide: any new tool or resource that touches a vault must go through `src/vault-access.ts` (`assertVaultIdAllowed` / `filterAllowedVaults`).
 - `op_run` redaction is best effort, not a sandbox: don't run untrusted commands with injected secrets.
 - `item_get` returns notes as-is, so don't store secrets in notes.
+- Backends implement `src/backend.ts` and normalize to the `@1password/sdk` shapes, so access checks and concealment stay in the shared tools. `connect-client.ts` maps unknown field types to `Unsupported` (concealed) and validates IDs before they reach a URL; keep both.
+- Any new server credential must be added to `SENSITIVE_SERVER_ENV_VARS` and the redaction targets in `src/tools/op-run.ts`.
 - Never commit tokens or MCP configs containing secrets.
 
 ## CI/CD

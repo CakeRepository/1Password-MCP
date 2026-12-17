@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { LOG_LEVEL_VALUES, type LogLevel } from "./types.js";
 
 export const SERVER_NAME = "1password-mcp";
-export const SERVER_VERSION = "5.1.1";
+export const SERVER_VERSION = "5.2.0";
 
 /** Parse a `--flag value` or `--flag=value` argument from process.argv. */
 function getArgValue(name: string): string | undefined {
@@ -20,7 +20,19 @@ function getArgValue(name: string): string | undefined {
   return undefined;
 }
 
+/** The backends `OP_MCP_BACKEND` can select. */
+const BACKENDS = ["service-account", "connect"] as const;
+
 export interface ServerConfig {
+  /**
+   * Selected backend, lower-cased but not validated, so that an unknown value
+   * is reported by `getConnectSettings` instead of being replaced by a default.
+   */
+  backend: string;
+  /** Connect server URL (Connect backend only). */
+  connectHost: string | undefined;
+  /** Connect access token (Connect backend only). */
+  connectToken: string | undefined;
   /** Resolved log level string. */
   logLevel: LogLevel;
   /** Numeric log level for fast comparison. */
@@ -31,7 +43,7 @@ export interface ServerConfig {
   integrationVersion: string;
   /** Service account token (may be undefined until first use). */
   serviceAccountToken: string | undefined;
-  /** Where the token came from. */
+  /** Where the active backend's token came from. */
   tokenSource: "args" | "env" | "keychain" | "missing";
   /**
    * Vault names/IDs (case-insensitive) the server may read from or write to.
@@ -145,6 +157,41 @@ export function getTokenSourceWarning(
   );
 }
 
+/**
+ * Return the Connect settings, or throw an error that says what is missing.
+ * Also rejects an unknown `OP_MCP_BACKEND`. No message contains the token or
+ * the host, which could have credentials in it.
+ */
+export function getConnectSettings(
+  config: Pick<ServerConfig, "backend" | "connectHost" | "connectToken">,
+): { host: string; token: string } {
+  const { backend, connectHost: host, connectToken: token } = config;
+  if (backend !== "connect") {
+    throw new Error(
+      `Unknown OP_MCP_BACKEND '${backend}'. Expected one of: ${BACKENDS.join(", ")}.`,
+    );
+  }
+  if (!host || !token) {
+    const missing = [!host && "OP_CONNECT_HOST", !token && "OP_CONNECT_TOKEN"]
+      .filter(Boolean)
+      .join(" and ");
+    throw new Error(`OP_MCP_BACKEND=connect requires ${missing} to be set.`);
+  }
+
+  const url = URL.canParse(host) ? new URL(host) : undefined;
+  if (!url || !["http:", "https:"].includes(url.protocol)) {
+    throw new Error(
+      "OP_CONNECT_HOST must be an http:// or https:// URL, e.g. https://connect.internal:8080.",
+    );
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error(
+      "OP_CONNECT_HOST must not contain credentials, a query, or a fragment.",
+    );
+  }
+  return { host, token };
+}
+
 /** Build and cache the server configuration. */
 export function getConfig(): ServerConfig {
   if (_config) return _config;
@@ -170,20 +217,33 @@ export function getConfig(): ServerConfig {
   const tokenFromArgs =
     getArgValue("service-account-token") ?? getArgValue("token");
 
-  const { serviceAccountToken, tokenSource } =
-    resolveServiceAccountToken({ tokenFromArgs });
+  const backend =
+    process.env.OP_MCP_BACKEND?.trim().toLowerCase() || "service-account";
+  const usesConnect = backend === "connect";
+  const connectHost = process.env.OP_CONNECT_HOST?.trim() || undefined;
+  const connectToken = process.env.OP_CONNECT_TOKEN?.trim() || undefined;
+
+  // With Connect there is no reason to read (or prompt for) the Keychain.
+  const serviceAccount = resolveServiceAccountToken({
+    tokenFromArgs,
+    ...(usesConnect && { readKeychainToken: () => undefined }),
+  });
+  const connectTokenSource = connectToken ? "env" : "missing";
 
   const allowedVaults = parseAllowedVaults(
     getArgValue("allowed-vaults") ?? process.env.OP_MCP_ALLOWED_VAULTS,
   );
 
   _config = {
+    backend,
+    connectHost,
+    connectToken,
     logLevel: logLevelRaw,
     logLevelValue,
     integrationName,
     integrationVersion,
-    serviceAccountToken,
-    tokenSource,
+    serviceAccountToken: serviceAccount.serviceAccountToken,
+    tokenSource: usesConnect ? connectTokenSource : serviceAccount.tokenSource,
     allowedVaults,
   };
 

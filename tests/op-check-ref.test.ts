@@ -140,6 +140,41 @@ describe("op_check_ref", () => {
     expect(result.content[0].text).toContain("not found on item");
   });
 
+  it.each([
+    ["op://Private/db/Replica/key", "f2"],
+    ["op://Private/db/sec1/key", "f1"],
+    ["op://Private/db/code?attribute=otp", "f3"],
+  ])("describes the field that %s points at", async (secretReference, fieldId) => {
+    mockedGetClient.mockResolvedValue({
+      secrets: {
+        resolveAll: vi.fn().mockResolvedValue({
+          individualResponses: {
+            [secretReference]: { content: { secret: "x", itemId: "i1", vaultId: "v1" } },
+          },
+        }),
+      },
+      items: {
+        get: vi.fn().mockResolvedValue({
+          id: "i1",
+          title: "db",
+          sections: [
+            { id: "sec1", title: "Primary" },
+            { id: "sec2", title: "Replica" },
+          ],
+          fields: [
+            { id: "f1", title: "key", sectionId: "sec1", fieldType: "Concealed", value: "x" },
+            { id: "f2", title: "key", sectionId: "sec2", fieldType: "Concealed", value: "x" },
+            { id: "f3", title: "code", fieldType: "Totp", value: "x" },
+          ],
+        }),
+      },
+    } as any);
+
+    const result = await handler()({ secretReference });
+
+    expect(JSON.parse(result.content[0].text).field.id).toBe(fieldId);
+  });
+
   it("rejects a vault outside a configured allow-list before resolving", async () => {
     process.env.OP_MCP_ALLOWED_VAULTS = "Private";
     resetConfig();

@@ -6,12 +6,12 @@
     "url": "https://github.com/CakeRepository/1Password-MCP.git",
     "source": "github"
   },
-  "version": "5.1.1",
+  "version": "5.2.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@takescake/1password-mcp",
-      "version": "5.1.1",
+      "version": "5.2.0",
       "transport": {
         "type": "stdio"
       },
@@ -35,6 +35,27 @@
           "description": "macOS only: Optional Keychain account name used with OP_KEYCHAIN_SERVICE",
           "isRequired": false,
           "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "OP_MCP_BACKEND",
+          "description": "Backend to use: service-account (default) or connect (read-only, needs OP_CONNECT_HOST and OP_CONNECT_TOKEN)",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "OP_CONNECT_HOST",
+          "description": "URL of the 1Password Connect server (required when OP_MCP_BACKEND is connect)",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "OP_CONNECT_TOKEN",
+          "description": "1Password Connect access token (required when OP_MCP_BACKEND is connect)",
+          "isRequired": false,
+          "isSecret": true,
           "format": "string"
         },
         {
