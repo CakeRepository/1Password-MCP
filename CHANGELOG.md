@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.2.1] - 2026-12-17
+
+Maintenance release. The server behaves the same as 5.2.0.
+
+### Dependencies
+
+- Update two development-only packages in the lockfile to fix security advisories: `cross-spawn` 7.0.6 to 7.1.2 (#43) and `vite` 8.3.5 to 8.4.4 (#46). Neither is part of the published package, so 5.2.0 installs were not affected.
+
 ## [5.2.0] - 2026-12-17
 
 ### Added
