@@ -1,14 +1,13 @@
 /**
- * 1Password SDK client singleton.
+ * 1Password client singleton, for the backend selected by `OP_MCP_BACKEND`.
  */
 
 import { createClient } from "@1password/sdk";
-import { getConfig } from "./config.js";
+import type { OnePasswordBackend } from "./backend.js";
+import { getConfig, getConnectSettings } from "./config.js";
 import { log } from "./logger.js";
 
-type OnePasswordClient = Awaited<ReturnType<typeof createClient>>;
-
-let clientPromise: Promise<OnePasswordClient> | undefined;
+let clientPromise: Promise<OnePasswordBackend> | undefined;
 
 /** Ensure a service account token is available; throw otherwise. */
 export function requireServiceAccountToken(): string {
@@ -22,12 +21,28 @@ export function requireServiceAccountToken(): string {
   return config.serviceAccountToken;
 }
 
-/** Get (or lazily create) the 1Password SDK client. */
-export async function getClient(): Promise<OnePasswordClient> {
+/** Load the Connect SDK only when it is used; service accounts never need it. */
+async function createConnectClient(
+  settings: { host: string; token: string },
+): Promise<OnePasswordBackend> {
+  const { createConnectBackend } = await import("./connect-client.js");
+  return createConnectBackend(settings);
+}
+
+/**
+ * Get (or lazily create) the 1Password client. The backend is only ever the
+ * configured one: a misconfigured Connect backend is an error, never a fallback
+ * to the service account.
+ */
+export async function getClient(): Promise<OnePasswordBackend> {
   if (!clientPromise) {
-    log("debug", "Initializing 1Password client.");
-    const token = requireServiceAccountToken();
     const config = getConfig();
+    log("debug", "Initializing 1Password client.", { backend: config.backend });
+    if (config.backend !== "service-account") {
+      clientPromise = createConnectClient(getConnectSettings(config));
+      return clientPromise;
+    }
+    const token = requireServiceAccountToken();
     clientPromise = createClient({
       auth: token,
       integrationName: config.integrationName,

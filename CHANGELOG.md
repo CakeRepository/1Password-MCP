@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.2.0] - 2026-12-17
+
+### Added
+
+- **Read-only 1Password Connect backend** — Set `OP_MCP_BACKEND=connect` with `OP_CONNECT_HOST` and `OP_CONNECT_TOKEN` to read from a self-hosted Connect server instead of using a service account. Discovery, `item_get`, `password_read`, `op_check_ref`, `op_run`, and the resources work, with the same concealment and vault allow-list rules. Tools that change items return an error. The service account stays the default, and a misconfigured or unreachable Connect server is an error, never a fallback (#44). Thanks to @SolomonHD for the proposal.
+- `onepassword://config` reports the active `backend`.
+
+### Changed
+
+- **Behavior change: `op_run` removes `OP_CONNECT_HOST` and `OP_CONNECT_TOKEN` from the child environment**, with either backend, and redacts the Connect token from output. If a command needs them, pass them in `env`.
+
+### Fixed
+
+- **`op_check_ref` accepts section-qualified references** — `op://vault/item/section/field` and references with a query such as `?attribute=otp` resolved, but were then reported as "not found on item".
+- The fatal-error lifecycle test no longer races with server startup, which made it fail at random on slow or busy machines.
+
+### Dependencies
+
+- Add `@1password/connect` `^1.5.0`, the official Connect SDK. It is loaded only when the Connect backend is selected.
+
 ## [5.1.1] - 2026-11-05
 
 ### Dependencies

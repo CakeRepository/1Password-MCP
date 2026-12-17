@@ -8,7 +8,7 @@
 
 **Give your AI assistant a locked door to 1Password — not a pile of passwords in the chat.**
 
-`@takescake/1password-mcp` is a community [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server. It lets Claude, Cursor, VS Code Copilot, OpenAI Codex, Gemini, and other MCP clients manage vaults and credentials through a [1Password Service Account](https://developer.1password.com/docs/service-accounts/).
+`@takescake/1password-mcp` is a community [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server. It lets Claude, Cursor, VS Code Copilot, OpenAI Codex, Gemini, and other MCP clients manage vaults and credentials through a [1Password Service Account](https://developer.1password.com/docs/service-accounts/), or read them from a self-hosted [1Password Connect server](#use-a-1password-connect-server-read-only).
 
 Built on the **MCP TypeScript SDK v2** with protocol negotiation for **[2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)** (and legacy clients). Secrets stay in 1Password; agents prefer `op://` references and `op_run` so plaintext never has to land in the model transcript.
 
@@ -96,7 +96,7 @@ Grouped the way agents and humans actually use them.
 
 | URI | Contents |
 |-----|----------|
-| `onepassword://config` | Non-secret server config (name, version, log level, token source, Node version). |
+| `onepassword://config` | Non-secret server config (name, version, log level, backend, token source, Node version). |
 | `onepassword://vaults` | JSON list of accessible vaults (limited to the allow-list if one is set). |
 | `onepassword://vaults/{vaultId}/items` | URI template (listed by `resources/templates/list`): JSON item metadata for one vault (no secret values). |
 
@@ -109,7 +109,7 @@ Grouped the way agents and humans actually use them.
 You need two things:
 
 1. **Node.js 20 or newer**
-2. A **1Password Service Account** with access to the vault(s) you want the AI to use
+2. A **1Password Service Account** with access to the vault(s) you want the AI to use (or a [1Password Connect server](#use-a-1password-connect-server-read-only), for read-only use)
 
 ### Create a service account (plain English)
 
@@ -213,6 +213,28 @@ Names or IDs work (case-insensitive). Same setting via `--allowed-vaults`. The a
 
 This is defense in depth: **scope the service account’s own vault access in 1Password first.**
 
+### Use a 1Password Connect server (read-only)
+
+If you run a [1Password Connect server](https://developer.1password.com/docs/connect/), the MCP server can read from it instead of using a service account:
+
+```json
+{
+  "env": {
+    "OP_MCP_BACKEND": "connect",
+    "OP_CONNECT_HOST": "https://connect.internal:8080",
+    "OP_CONNECT_TOKEN": "YOUR_CONNECT_TOKEN"
+  }
+}
+```
+
+- **You choose the backend explicitly.** Without `OP_MCP_BACKEND=connect` the service account is used, even if the Connect variables are set. With it, a missing setting or a failed connection is an error; the server never falls back to a service account.
+- **Read-only.** `vault_list`, `item_lookup`, `item_list`, `item_get`, `password_read`, `op_check_ref`, `op_run`, the password generators, and the resources work. Tools that create, change, archive, or delete items return an error.
+- **References** resolve by name or ID, with an optional section (`op://vault/item/section/field`) and `?attribute=otp` for one-time passwords. An ID match wins over a name match. A name that still matches several vaults, items, or fields is rejected. File attachments and other attributes are not supported.
+- **The same rules apply:** concealed fields, `reveal`, `op_run` redaction, and `OP_MCP_ALLOWED_VAULTS`. Give each machine its own Connect token, limited to the vaults it needs.
+- **Use HTTPS** unless the connection is local: the token and secrets cross the network between this server and Connect. For a private CA, set `NODE_EXTRA_CA_CERTS`.
+
+To try it safely, create a Connect token for a vault that holds only a dummy item, then run `vault_list`, `op_check_ref` on the dummy reference, and `op_run` with a command that prints the variable. The output should show `«REDACTED:…»`.
+
 ---
 
 ## For agents: how to handle secrets
@@ -248,9 +270,12 @@ Prefer `argv` over a shell `command` string when you can — fewer quoting surpr
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `OP_SERVICE_ACCOUNT_TOKEN` | Usually yes | Service account token. Not required on macOS if Keychain vars are set. |
+| `OP_SERVICE_ACCOUNT_TOKEN` | Usually yes | Service account token. Not required on macOS if Keychain vars are set, or with the Connect backend. |
 | `OP_KEYCHAIN_SERVICE` | No | macOS: Keychain service name for the token. |
 | `OP_KEYCHAIN_ACCOUNT` | No | macOS: optional account to narrow the Keychain lookup. |
+| `OP_MCP_BACKEND` | No | `service-account` (default) or `connect` (read-only). |
+| `OP_CONNECT_HOST` | With `connect` | URL of the 1Password Connect server. |
+| `OP_CONNECT_TOKEN` | With `connect` | Connect access token. |
 | `OP_MCP_ALLOWED_VAULTS` | No | Comma-separated vault names/IDs (case-insensitive) the server may use, enforced server-wide. Empty = unrestricted. |
 | `OP_INTEGRATION_NAME` | No | Name reported to the 1Password SDK (default: `1password-mcp`). |
 | `OP_INTEGRATION_VERSION` | No | Version reported to the SDK (default: package version). |
@@ -322,7 +347,9 @@ src/
   index.ts                 # Entrypoint — MCP stdio + protocol negotiation
   server.ts                # buildServer() — registers tools, prompts, resources
   config.ts                # CLI / env / Keychain / allow-list
-  client.ts                # 1Password SDK client
+  client.ts                # 1Password client for the selected backend
+  backend.ts               # Contract every backend provides
+  connect-client.ts        # Read-only 1Password Connect backend
   logger.ts                # Structured logs on stderr (stdout is protocol)
   secret-ref.ts            # op:// parsing & reference checks
   vault-access.ts          # Server-wide vault allow-list enforcement

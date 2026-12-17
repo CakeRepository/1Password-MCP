@@ -33,8 +33,10 @@ describe.skipIf(!existsSync(entrypoint))("stdio lifecycle", () => {
     // NOTE: stdin is deliberately held open here. Without the fix, the
     // process logs the error and keeps running (spinning forever once
     // orphaned with broken stdio); the test would time out and fail.
+    // The trigger waits for the server's handler: a fixed delay would race
+    // with startup, and a crash before the handler exists proves nothing.
     const trigger =
-      "data:text/javascript,setTimeout(()=>{throw new Error('boom-test')},200);";
+      "data:text/javascript,setInterval(()=>{if(process.listenerCount('uncaughtException'))throw new Error('boom-test')},20);";
     const child = spawn(process.execPath, ["--import", trigger, entrypoint], {
       stdio: ["pipe", "pipe", "pipe"],
     });

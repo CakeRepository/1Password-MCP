@@ -58,6 +58,7 @@ export function registerAllResources(server: McpServer): void {
                 logLevel: config.logLevel,
                 integrationName: config.integrationName,
                 integrationVersion: config.integrationVersion,
+                backend: config.backend,
                 tokenSource: config.tokenSource,
                 nodeVersion: process.version,
               },

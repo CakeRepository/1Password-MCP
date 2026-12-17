@@ -36,6 +36,8 @@ const SENSITIVE_SERVER_ENV_VARS: ReadonlySet<string> = new Set([
   "OP_SERVICE_ACCOUNT_TOKEN",
   "OP_KEYCHAIN_SERVICE",
   "OP_KEYCHAIN_ACCOUNT",
+  "OP_CONNECT_HOST",
+  "OP_CONNECT_TOKEN",
 ]);
 
 interface ResolvedEnvEntry {
@@ -112,22 +114,22 @@ function getRedactionTargets(
     }
   }
 
-  // 2. Defense-in-depth: Server's own service account token (from config or process.env)
+  // 2. Defense-in-depth: the server's own tokens (from config or process.env),
+  // whichever backend is active.
+  const addServerToken = (name: string, value: string | undefined): void => {
+    if (!value || seen.has(value)) return;
+    targets.push({ name, value });
+    seen.add(value);
+  };
   try {
-    const configToken = getConfig().serviceAccountToken;
-    if (configToken && configToken.length > 0 && !seen.has(configToken)) {
-      targets.push({ name: "OP_SERVICE_ACCOUNT_TOKEN", value: configToken });
-      seen.add(configToken);
-    }
+    const { serviceAccountToken, connectToken } = getConfig();
+    addServerToken("OP_SERVICE_ACCOUNT_TOKEN", serviceAccountToken);
+    addServerToken("OP_CONNECT_TOKEN", connectToken);
   } catch {
     // Ignore config lookup error
   }
-
-  const envToken = process.env.OP_SERVICE_ACCOUNT_TOKEN;
-  if (envToken && envToken.length > 0 && !seen.has(envToken)) {
-    targets.push({ name: "OP_SERVICE_ACCOUNT_TOKEN", value: envToken });
-    seen.add(envToken);
-  }
+  addServerToken("OP_SERVICE_ACCOUNT_TOKEN", process.env.OP_SERVICE_ACCOUNT_TOKEN);
+  addServerToken("OP_CONNECT_TOKEN", process.env.OP_CONNECT_TOKEN);
 
   return targets;
 }

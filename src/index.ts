@@ -11,6 +11,7 @@ import {
   SERVER_NAME,
   SERVER_VERSION,
   getConfig,
+  getConnectSettings,
   getTokenSourceWarning,
 } from "./config.js";
 import { log, logError } from "./logger.js";
@@ -78,11 +79,22 @@ async function main(): Promise<void> {
     integrationName: config.integrationName,
     integrationVersion: config.integrationVersion,
     node: process.version,
+    backend: config.backend,
     tokenSource: config.tokenSource,
   });
 
   const tokenWarning = getTokenSourceWarning(config.tokenSource);
   if (tokenWarning) log("warn", tokenWarning);
+
+  // Report a bad backend configuration in the log right away. The server still
+  // starts, so that tool calls return the same error to the client.
+  if (config.backend !== "service-account") {
+    try {
+      getConnectSettings(config);
+    } catch (error) {
+      logError("Invalid backend configuration.", error);
+    }
+  }
 
   log("info", "Starting MCP stdio protocol negotiation.");
   await serveStdio(() => buildServer());

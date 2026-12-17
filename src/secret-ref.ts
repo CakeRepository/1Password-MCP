@@ -7,6 +7,7 @@
  * by ID with the helpers in `vault-access.ts`.
  */
 
+import type { Item, ItemField } from "@1password/sdk";
 import { getConfig } from "./config.js";
 
 export interface ParsedSecretRef {
@@ -16,7 +17,7 @@ export interface ParsedSecretRef {
   vault: string;
   /** Item segment (name or ID) as written in the reference. */
   item: string;
-  /** Field segment (name or ID) as written in the reference. */
+  /** Field segment as written: `[section/]field[?query]` (see `parseFieldPath`). */
   field: string;
 }
 
@@ -37,6 +38,61 @@ export function parseSecretRef(raw: string): ParsedSecretRef {
   }
   const [, vault, item, field] = match;
   return { raw, vault, item, field };
+}
+
+/** The field segment of a reference, split into its parts. */
+export interface FieldPath {
+  /** Section name or ID, when the reference is section-qualified. */
+  section?: string;
+  /** Field name or ID. */
+  field: string;
+  /** Query string without the `?`, e.g. "attribute=otp". */
+  query?: string;
+}
+
+/** Split `[section/]field[?query]`; undefined if it has any other shape. */
+export function parseFieldPath(fieldSegment: string): FieldPath | undefined {
+  const queryStart = fieldSegment.indexOf("?");
+  const path = queryStart < 0 ? fieldSegment : fieldSegment.slice(0, queryStart);
+  const query = queryStart < 0 ? undefined : fieldSegment.slice(queryStart + 1);
+  const parts = path.split("/");
+  if (parts.length > 2 || parts.some((part) => part === "")) return undefined;
+  return parts.length === 2
+    ? { section: parts[0], field: parts[1], query }
+    : { field: parts[0], query };
+}
+
+/**
+ * Find the fields of an item that a field path names, case-insensitively. A
+ * match on the field ID wins over matches on the title, so a built-in field
+ * such as `password` is not ambiguous with a custom field of the same title.
+ */
+export function findReferencedFields(
+  item: Pick<Item, "fields" | "sections">,
+  path: FieldPath,
+): { sectionFound: boolean; fields: ItemField[] } {
+  let candidates = item.fields ?? [];
+  if (path.section !== undefined) {
+    const section = path.section.toLowerCase();
+    const sectionIds = new Set(
+      (item.sections ?? [])
+        .filter(({ id, title }) => [id, title].some((s) => s?.toLowerCase() === section))
+        .map(({ id }) => id),
+    );
+    if (sectionIds.size === 0) return { sectionFound: false, fields: [] };
+    candidates = candidates.filter(
+      ({ sectionId }) => sectionId !== undefined && sectionIds.has(sectionId),
+    );
+  }
+
+  const wanted = path.field.toLowerCase();
+  const byId = candidates.filter(({ id }) => id?.toLowerCase() === wanted);
+  return {
+    sectionFound: true,
+    fields: byId.length > 0
+      ? byId
+      : candidates.filter(({ title }) => title?.toLowerCase() === wanted),
+  };
 }
 
 /**

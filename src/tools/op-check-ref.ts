@@ -9,7 +9,12 @@ import { z } from "zod";
 import { getClient } from "../client.js";
 import { log, logError } from "../logger.js";
 import { jsonResult, errorResult } from "../utils.js";
-import { parseSecretRef, assertVaultAllowed } from "../secret-ref.js";
+import {
+  assertVaultAllowed,
+  findReferencedFields,
+  parseFieldPath,
+  parseSecretRef,
+} from "../secret-ref.js";
 import { assertVaultIdAllowed } from "../vault-access.js";
 
 export function registerOpCheckRef(server: McpServer): void {
@@ -45,16 +50,12 @@ export function registerOpCheckRef(server: McpServer): void {
                 // The vault segment passed the textual pre-check above; also
                 // verify the vault the reference actually resolved to.
                 await assertVaultIdAllowed(client, vaultId);
-                const item: any = await client.items.get(vaultId, itemId);
+                const item = await client.items.get(vaultId, itemId);
 
-                const desiredField = ref.field.toLowerCase();
-                const fields: any[] = item.fields ?? [];
-                const match = fields.find((candidate: any) => {
-                  const idMatch = candidate.id?.toLowerCase() === desiredField;
-                  const titleMatch = candidate.title?.toLowerCase() === desiredField;
-                  const labelMatch = candidate.label?.toLowerCase() === desiredField;
-                  return idMatch || titleMatch || labelMatch;
-                });
+                // The backend already resolved the reference, and rejects an
+                // ambiguous one, so this only looks up the field's metadata.
+                const path = parseFieldPath(ref.field);
+                const match = path && findReferencedFields(item, path).fields[0];
 
                 if (!match) {
                   throw new Error(
@@ -70,7 +71,7 @@ export function registerOpCheckRef(server: McpServer): void {
                   field: {
                     id: match.id,
                     title: match.title,
-                    type: match.fieldType ?? match.type,
+                    type: match.fieldType,
                     section: match.sectionId,
                   },
                 });
